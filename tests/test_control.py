@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
-from cloud_logic import StableWeather,choose_mode
-from emotion_control import Device
+from cloud_logic import DEFAULT_MAPPING, StableWeather, choose_mode, load_mapping
+from emotion_control import Device, MAPPING_FILE, run_demo
 
 class TimingTests(unittest.TestCase):
     def test_changes_require_elapsed_time_not_frames(self):
@@ -30,6 +30,23 @@ class TimingTests(unittest.TestCase):
         self.assertEqual(s.observe('cloudy',4),'sunny')
         self.assertEqual(s.observe('cloudy',6.5),'cloudy')
 
+    def test_custom_mapping_still_requires_a_confident_face(self):
+        file = Mock()
+        file.read_text.return_value = '{"Surprise":"cloudy","Neutral":"sunny"}'
+        mapping = load_mapping(file)
+        self.assertEqual(choose_mode(1, 'Surprise', .8, mapping=mapping), 'cloudy')
+        self.assertEqual(choose_mode(1, 'Neutral', .8, mapping=mapping), 'sunny')
+        self.assertEqual(choose_mode(0, 'Neutral', .8, mapping=mapping), 'cloudy')
+        self.assertEqual(choose_mode(1, 'Neutral', .1, mapping=mapping), 'cloudy')
+        self.assertEqual(mapping['Happiness'], 'sunny')
+
+    def test_shipped_mapping_preserves_defaults_and_bad_values_fail(self):
+        self.assertEqual(load_mapping(MAPPING_FILE), DEFAULT_MAPPING)
+        file = Mock()
+        file.read_text.return_value = '{"Surprise":"snowy"}'
+        with self.assertRaisesRegex(ValueError, 'Surprise'):
+            load_mapping(file)
+
 class DeviceTests(unittest.TestCase):
     def setUp(self):
         self.session=Mock();self.device=Device('http://device/',self.session)
@@ -54,5 +71,24 @@ class DeviceTests(unittest.TestCase):
         self.assertIsNone(self.device.request());self.assertIn('update required',self.device.error)
     def test_invalid_state_not_accepted(self):
         self.state(weather='nonsense');self.assertIsNone(self.device.request());self.assertIsNone(self.device.state)
+
+    def test_demo_uses_auto_proposals_and_finishes_cloudy(self):
+        def respond(method, url, data, **kwargs):
+            weather = data['mode'] if data else 'cloudy'
+            self.state(weather=weather, control='auto')
+            return self.response
+        self.session.request.side_effect = respond
+        wait = Mock()
+        self.assertEqual(run_demo(self.device, wait), 0)
+        posts = [call.kwargs['data'] for call in self.session.request.call_args_list[1:]]
+        self.assertEqual([post['mode'] for post in posts], ['sunny','cloudy','rainy','cloudy'])
+        self.assertTrue(all(post['source'] == 'auto' for post in posts))
+        self.assertEqual(wait.call_count, 3)
+
+    def test_demo_leaves_manual_state_alone(self):
+        self.state(control='manual')
+        with self.assertLogs('cloud_bot', level='ERROR'):
+            self.assertEqual(run_demo(self.device, Mock()), 1)
+        self.assertEqual(self.session.request.call_count, 1)
 
 if __name__=='__main__':unittest.main()

@@ -1,0 +1,10 @@
+{
+  "Happiness": "sunny",
+  "Surprise": "sunny",
+  "Neutral": "cloudy",
+  "Contempt": "cloudy",
+  "Sadness": "rainy",
+  "Anger": "rainy",
+  "Fear": "rainy",
+  "Disgust": "rainy"
+}

@@ -56,3 +56,8 @@ At the time of this test record, arduino-cli was not found in the environment, s
 - FastLED official documentation: https://fastled.io/docs/
 - WLED wiring and AHCT125 guidance: https://kno.wled.ge/basics/wiring-guides/
 - Espressif camera pins: https://github.com/espressif/arduino-esp32/blob/master/libraries/ESP32/examples/Camera/CameraWebServer/camera_pins.h
+
+## Optional integrated strip control
+
+The main firmware includes optional GPIO13 strip output and a web light switch. GPIO13 is shared with microSD; SD is unused here. The strip requires a separate 12V supply and suitable signal wiring. This integration has not yet been flashed or physically validated.
+

@@ -2,12 +2,14 @@
 Images are neither saved nor sent to ESP32. Run start-cloud-bot.cmd on Windows.
 """
 from __future__ import annotations
-import argparse, logging, time, threading
+import argparse, logging, math, time, threading
 from pathlib import Path
-from cloud_logic import DEFAULT_HOLD_SECONDS, DEFAULT_THRESHOLD, StableWeather, choose_mode
+from cloud_logic import (DEFAULT_HOLD_SECONDS, DEFAULT_MAPPING, DEFAULT_THRESHOLD,
+                         StableWeather, choose_mode, load_mapping)
 
 LOG=logging.getLogger('cloud_bot')
 WEATHER_NAMES={'sunny':'SUNNY','cloudy':'CLOUDY','rainy':'RAINY'}
+MAPPING_FILE = Path(__file__).with_name('weather-mapping.json')
 
 class Device:
     def __init__(self,url,session=None):
@@ -47,6 +49,34 @@ class Camera:
         with self.lock:return (None if self.frame is None else self.frame.copy()),self.stamp
     def close(self):self.stop.set();self.thread.join(timeout=.5)
 
+
+def run_demo(device, wait=time.sleep):
+    """Send the same automatic proposals as the webcam, with no camera access."""
+    state = device.request()
+    if state is None:
+        LOG.error('%s', device.error)
+        return 1
+    if state['control'] != 'auto':
+        LOG.error('Select automatic recognition on the webpage before starting the demo.')
+        return 1
+    try:
+        for weather, duration in (('sunny', 2), ('cloudy', 2), ('rainy', 2), ('cloudy', 0)):
+            state = device.request('/weather', {'mode': weather, 'source': 'auto'})
+            if state is None:
+                LOG.error('%s', device.error)
+                return 1
+            if state['control'] != 'auto' or state['weather'] != weather:
+                LOG.warning('Demo stopped. Device reports %s / %s.', state['control'], state['weather'])
+                return 1
+            LOG.info('Device acknowledged %s', weather.upper())
+            if duration:
+                wait(duration)
+    except KeyboardInterrupt:
+        device.request('/weather', {'mode': 'cloudy', 'source': 'auto'})
+        return 130
+    return 0
+
+
 def main(argv=None):
     p=argparse.ArgumentParser()
     p.add_argument('--url',default='http://192.168.4.1');p.add_argument('--camera',type=int,default=0)
@@ -54,15 +84,33 @@ def main(argv=None):
     p.add_argument('--smile-threshold', type=float, default=DEFAULT_THRESHOLD, help='Confidence required to treat a smile as sunny')
     p.add_argument('--hold',type=float,default=DEFAULT_HOLD_SECONDS);p.add_argument('--interval',type=float,default=1.0)
     p.add_argument('--window',default='cloud_bot');p.add_argument('--engine',choices=['emotieff','haar'],default='emotieff')
-    p.add_argument('--check',action='store_true',help='Check device protocol without opening a camera')
+    p.add_argument('--mapping', type=Path, help='JSON expression-to-weather overrides (default: weather-mapping.json)')
+    commands = p.add_mutually_exclusive_group()
+    commands.add_argument('--check',action='store_true',help='Check device protocol without opening a camera')
+    commands.add_argument('--demo', action='store_true', help='Send a sequence of weather states without opening a camera')
     a=p.parse_args(argv)
-    if not 0<=a.threshold<=1 or not 0<=a.smile_threshold<=1 or a.hold<0 or a.interval<.2:p.error('invalid threshold, hold or interval')
+    if (not 0 <= a.threshold <= 1 or not 0 <= a.smile_threshold <= 1
+            or not math.isfinite(a.hold) or a.hold < 0
+            or not math.isfinite(a.interval) or a.interval < .2):
+        p.error('invalid threshold, hold or interval')
+    mapping = DEFAULT_MAPPING
+    if not (a.check or a.demo) and (a.mapping is not None or MAPPING_FILE.is_file()):
+        mapping_path = a.mapping or MAPPING_FILE
+        try:
+            mapping = load_mapping(mapping_path)
+        except (OSError, ValueError) as exc:
+            p.error(f'{mapping_path}: {exc}')
     logging.basicConfig(level=logging.INFO,format='%(asctime)s %(message)s')
     device=Device(a.url)
     if a.check:
         try:
             state=device.request();print(state if state else device.error);return 0 if state else 1
         finally:device.close()
+    if a.demo:
+        try:
+            return run_demo(device)
+        finally:
+            device.close()
     import cv2 as cv
     import numpy as np
     recognizer=None
@@ -92,7 +140,8 @@ def main(argv=None):
                         else:
                             found=smiles_model.detectMultiScale(gray[y:y+h,x:x+w],1.7,22,minSize=(35,20));emotion='Happiness' if len(found) else 'Neutral';confidence=1. if len(found) else 0.
                     except Exception as e:LOG.warning('Inference failed: %s',e)
-                desired=stable.observe(choose_mode(faces,emotion,confidence,a.threshold,smile_threshold=a.smile_threshold),now)
+                desired=stable.observe(choose_mode(faces,emotion,confidence,a.threshold,
+                                                   smile_threshold=a.smile_threshold,mapping=mapping),now)
                 last_analysis=now;last_frame_stamp=stamp
             if not fresh:
                 faces=0;emotion=None;confidence=0.;desired=stable.observe('cloudy',now)

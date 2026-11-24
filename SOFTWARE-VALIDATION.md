@@ -14,3 +14,8 @@
 The computer webcam captured 640×480 images successfully. After the recognition window was launched with start-cloud-bot.cmd, the ESP32 received automatic states sent by the program. During observation, the device remained in automatic cloudy mode and samples did not detect a face. Weather switching triggered by real-person expressions and recognition accuracy remain pending validation. LED-strip and mist outputs are still simulated.
 
 This is a runnable software prototype. Physical outputs remain disabled until the drivers and water system are ready for integration testing.
+
+## 2026-12-06 publication review
+
+Python unittest: 14 tests passed. Node web behavior checks passed. No hardware was connected, compiled or flashed during this review. Earlier hardware results remain historical evidence. The strip-control firmware still requires flashing and physical validation.
+

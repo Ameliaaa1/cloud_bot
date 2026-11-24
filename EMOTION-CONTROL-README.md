@@ -45,3 +45,8 @@ The default device URL is http://192.168.4.1; override it with `--url`. Use `--c
 After editing app.js, run `python tools/embed-web.py` to embed it in web_app.h, then recompile and flash the firmware.
 
 The documented version was flashed on COM6 and the device confirmed version=2 and camera=true. See SOFTWARE-VALIDATION.md for the validation record.
+
+## Mapping and demonstration
+
+Edit weather-mapping.json or pass --mapping PATH for expression overrides. Run python emotion_control.py --demo with the device in automatic mode to send sunny, cloudy, rainy, cloudy without opening the camera; manual mode is preserved.
+

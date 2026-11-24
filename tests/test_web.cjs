@@ -1,9 +1,9 @@
 const vm=require('node:vm'),fs=require('node:fs'),assert=require('node:assert/strict');
 function element(dataset={}){return {dataset,attrs:{},textContent:'',hidden:true,disabled:false,setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this[k]}};}
-const els=Object.fromEntries(['scene','status','outputs','photo','camera','cameraStatus'].map(k=>[k,element()]));
+const els=Object.fromEntries(['scene','status','outputs','light','photo','camera','cameraStatus'].map(k=>[k,element()]));
 const buttons=[element({control:'auto'}),...['sunny','cloudy','rainy'].map(weather=>element({weather}))];
-let response={version:2,weather:'cloudy',control:'auto',auto_online:true,outputs:{light:'cloudy',mist_simulated:false}},fails=false,calls=[];
-const ctx={document:{getElementById:id=>els[id],querySelectorAll:()=>buttons},AbortController,URLSearchParams,Date,setTimeout,clearTimeout,setInterval:()=>{},fetch:async(path,opts)=>{calls.push([path,opts]);if(fails)throw Error('offline');return {ok:true,json:async()=>response}}};
+let response={version:2,weather:'cloudy',control:'auto',auto_online:true,outputs:{light:'cloudy',mist_simulated:false}},fails=false,calls=[],delayPoll;
+const ctx={document:{getElementById:id=>els[id],querySelectorAll:()=>buttons},AbortController,URLSearchParams,Date,setTimeout,clearTimeout,setInterval:()=>{},fetch:async(path,opts)=>{calls.push([path,opts]);if(path==='/state'&&delayPoll)return delayPoll;if(fails)throw Error('offline');return {ok:true,json:async()=>response}}};
 vm.createContext(ctx);vm.runInContext(fs.readFileSync('firmware/cloud_bot_existing_parts/app.js','utf8'),ctx);
 (async()=>{
  await new Promise(setImmediate);
@@ -13,6 +13,31 @@ vm.createContext(ctx);vm.runInContext(fs.readFileSync('firmware/cloud_bot_existi
  await buttons[0].onclick();assert.equal(calls.at(-1)[0],'/control');assert.equal(calls.at(-1)[1].body.get('mode'),'auto');
  fails=true;await vm.runInContext('request()',ctx);assert.match(els.status.textContent,/自动重连/);assert(buttons.every(b=>!b.disabled));
  fails=false;await vm.runInContext('request()',ctx);assert.match(els.status.textContent,/设备已连接/);
+ let finishPoll;
+ delayPoll=new Promise(resolve=>{finishPoll=resolve});
+ const slowPoll=vm.runInContext('request()',ctx), oldCall=calls.at(-1);
+ assert(buttons.every(b=>!b.disabled));
+ response={...response,weather:'sunny',control:'manual',outputs:{light:'sunny',mist_simulated:false,mist_sim_count:1}};
+ await buttons[1].onclick();
+ assert(oldCall[1].signal.aborted);
+ assert.match(els.outputs.textContent,/触发 1 次/);
+ finishPoll({ok:true,json:async()=>({...response,weather:'cloudy',control:'auto'})});
+ await slowPoll;
+ assert.equal(els.scene.dataset.weather,'sunny');assert(buttons.every(b=>!b.disabled));
+ delayPoll=null;
+ assert(els.light.disabled); // Older firmware has no light control.
+ response.outputs.light_enabled=false;
+ await vm.runInContext('request()',ctx);
+ assert(!els.light.disabled);
+ response.outputs.light_enabled=true;
+ await els.light.onclick();
+ assert.equal(calls.at(-1)[0],'/light');
+ assert.equal(calls.at(-1)[1].body.get('mode'),'on');
+ assert.equal(els.light.attrs['aria-pressed'],'true');
+ response.outputs.light_enabled=false;
+ await els.light.onclick();
+ assert.equal(calls.at(-1)[1].body.get('mode'),'off');
+ assert.equal(els.light.attrs['aria-pressed'],'false');
  response={weather:'cloudy'};await vm.runInContext('request()',ctx);assert.match(els.status.textContent,/更新/);
- console.log('6 web UI behavior checks passed');
+ console.log('Web UI checks passed, including physical light on/off and old firmware behavior');
 })().catch(e=>{console.error(e);process.exitCode=1});

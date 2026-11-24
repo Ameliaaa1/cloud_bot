@@ -58,3 +58,8 @@ For every physical hardware test, record the date, board/module, power condition
 ## License
 
 This project uses the MIT License; see [`LICENSE`](LICENSE). Follow module manufacturers' instructions for hardware, power, and water systems, and disconnect power before wiring.
+
+## Software integration progress
+
+Expression mapping is configurable through weather-mapping.json or --mapping. The --demo command sends sunny, cloudy, rainy, cloudy without a camera. Web requests remain responsive during polling and discard stale responses. Optional GPIO13 strip control and a web light switch are implemented; physical strip integration remains pending validation.
+
